@@ -1,0 +1,13 @@
+2022-latest: Pulling from mssql/server
+cb5e374be662: Pulling fs layer
+5c0f317cd3b8: Pulling fs layer
+97b84b17711a: Pulling fs layer
+cb5e374be662: Download complete
+cb5e374be662: Pull complete
+5c0f317cd3b8: Download complete
+97b84b17711a: Download complete
+5c0f317cd3b8: Pull complete
+97b84b17711a: Pull complete
+Digest: sha256:ba4c8329f48fb8f02e1416be6a930ebfd71268caee78aa985f3af4315e457c89
+Status: Downloaded newer image for mcr.microsoft.com/mssql/server:2022-latest
+mcr.microsoft.com/mssql/server:2022-latest

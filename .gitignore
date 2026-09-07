@@ -1,0 +1,17 @@
+# бэкапы и логи
+backups/*.dump
+backups/*.dump.gpg
+work1_hospital/backup_cron.log
+work2_replication/*.log
+
+# python
+__pycache__/
+*.pyc
+
+# C# (Работа 5)
+work5_csharp/**/bin/
+work5_csharp/**/obj/
+
+# Rust (Работа 6)
+work6_webapp/target/
+work6_webapp/.env
