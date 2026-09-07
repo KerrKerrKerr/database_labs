@@ -24,7 +24,14 @@
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;   -- хеширование паролей (bcrypt)
-CREATE EXTENSION IF NOT EXISTS pg_cron;    -- планировщик задач внутри БД
+-- pg_cron создаётся только в «основной» БД (cron.database_name);
+-- подписчики репликации (Работа 2) получают структуру без него
+DO $$
+BEGIN
+    IF current_database() = current_setting('cron.database_name', true) THEN
+        CREATE EXTENSION IF NOT EXISTS pg_cron;
+    END IF;
+END $$;
 
 -- ----------------------------------------------------------------------------
 -- 1. Отделения

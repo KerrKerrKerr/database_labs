@@ -166,3 +166,18 @@ OVERRIDING SYSTEM VALUE VALUES
 (5, 'p_ivanov',     crypt('Patient2026!',    gen_salt('bf')), 'patient', NULL, 1,      now()),
 (6, 'p_sidorova',   crypt('Patient2026!',    gen_salt('bf')), 'patient', NULL, 2,      now()),
 (7, 'guest',        crypt('Guest2026!',      gen_salt('bf')), 'guest',   NULL, NULL,   now());
+
+-- Секвенции: т.к. данные вставлены с явными id (OVERRIDING SYSTEM VALUE),
+-- секвенции НЕ сдвигались — доводим их до max(id), чтобы новые INSERT
+-- без явного id не конфликтовали с существующими.
+DO $$
+DECLARE t TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['departments','specializations','doctors','staff',
+                             'patients','diseases','patient_diagnoses','rooms',
+                             'patient_stays','work_schedule','users']
+    LOOP
+        EXECUTE format(
+            'SELECT setval(pg_get_serial_sequence(%L, ''id''), COALESCE((SELECT max(id) FROM %I), 1))', t, t);
+    END LOOP;
+END $$;
