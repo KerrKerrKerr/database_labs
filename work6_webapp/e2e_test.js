@@ -28,11 +28,16 @@ async function waitForTables(page) {
     }), { timeout: 10000 });
 }
 
+function psqlCount(sql) {
+  const { execSync } = require('child_process');
+  return parseInt(execSync(`PGPASSWORD=hospital2026 psql -h 127.0.0.1 -U postgres -d hospital -tA -c "${sql}"`).toString().trim(), 10);
+}
+
 function cleanupUiTest() {
   const { execSync } = require('child_process');
   execSync(
     `PGPASSWORD=hospital2026 psql -h 127.0.0.1 -U postgres -d hospital -q -c ` +
-    `"ALTER TABLE departments DISABLE TRIGGER ALL; DELETE FROM departments WHERE name='UI-Тест'; ALTER TABLE departments ENABLE TRIGGER ALL;"`
+    `"ALTER TABLE departments DISABLE TRIGGER ALL; DELETE FROM departments WHERE name IN ('UI-Тест','Тест демо'); ALTER TABLE departments ENABLE TRIGGER ALL;"`
   );
 }
 
@@ -63,7 +68,9 @@ function cleanupUiTest() {
   await toggle.click();
   await page.waitForTimeout(800);
   const depAll = await rowCount(page, 'table-departments');
-  check('admin: с удалёнными отделения = 7', depAll === 7, `факт ${depAll}`);
+  const depInactive = psqlCount("SELECT count(*) FROM departments WHERE active=0");
+  check('admin: с удалёнными отделения = активные + удалённые',
+    depAll === dep + depInactive, `факт ${depAll} (акт. ${dep} + уд. ${depInactive})`);
   await toggle.click();
   await page.waitForTimeout(500);
 
@@ -158,6 +165,9 @@ function cleanupUiTest() {
     await editLink.click();
     await page.waitForURL('**/edit.html**', { timeout: 5000 });
     check('CRUD: edit.html пациента', page.url().includes('edit.html?entity=patients&id='));
+    await page.waitForFunction(
+      () => document.querySelector('input[name="first_name"]')?.value.length > 0,
+      { timeout: 8000 });
     const fn = await page.inputValue('input[name="first_name"]');
     check('CRUD: форма заполнена (first_name не пусто)', fn.length > 0, `«${fn}»`);
     await page.click('#edit-form a:has-text("Отмена")').catch(() => {});

@@ -49,6 +49,18 @@ def fetch_pending():
     return json.loads(out.strip() or "[]")
 
 
+_COL_CACHE = {}
+
+
+def table_cols(db, table):
+    """Реальные колонки таблицы в БД подписчика (кэш)."""
+    key = (db, table)
+    if key not in _COL_CACHE:
+        out = psql(db, f"SELECT column_name FROM information_schema.columns WHERE table_name = '{table}';")
+        _COL_CACHE[key] = [c for c in out.splitlines() if c.strip()]
+    return _COL_CACHE[key]
+
+
 def sql_literal(v):
     if v is None:
         return "NULL"
@@ -69,8 +81,12 @@ def apply_change(sub_db, ch):
     if op == "DELETE":
         psql(sub_db, f"DELETE FROM {t} WHERE id = {int(ch['row_id'])};")
         return 1
-    # INSERT / UPDATE -> upsert (idempotent)
-    cols = [c for c in payload.keys()]
+    # INSERT / UPDATE -> upsert (idempotent).
+    # Колонки фильтруем по реальному списку таблицы подписчика: если в основную
+    # БД добавили новую колонку (например passport_number — Работа 3), а в
+    # подписчике её ещё нет, агент не падает, а переносит известные колонки.
+    existing = set(table_cols(sub_db, t))
+    cols = [c for c in payload.keys() if c in existing]
     vals = ", ".join(sql_literal(payload[c]) for c in cols)
     sets = ", ".join(f"{c}=EXCLUDED.{c}" for c in cols if c != "id")
     sql = (f"INSERT INTO {t} ({', '.join(cols)}) OVERRIDING SYSTEM VALUE "
