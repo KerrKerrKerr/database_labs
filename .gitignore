@@ -13,5 +13,5 @@ work5_csharp/**/bin/
 work5_csharp/**/obj/
 
 # Rust (Работа 6)
-work6_webapp/target/
+work6_webapp/backend/target/
 work6_webapp/.env

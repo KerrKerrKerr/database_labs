@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Больница — главная</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-page="index">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">Больница</a>
+      <nav class="topbar-user">
+        <span id="user-username" class="user-username"></span>
+        <span id="user-role" class="role-badge"></span>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">Выйти</button>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <div class="toolbar">
+      <button id="toggle-inactive" class="btn" type="button" hidden>Показать удалённые</button>
+    </div>
+    <section class="card">
+      <div class="card-head">
+        <h2>Отделения</h2>
+        <a class="btn btn-primary btn-sm add-departments" href="edit.html?entity=departments" hidden>Добавить</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="table-departments"></table>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>Врачи</h2>
+        <a class="btn btn-primary btn-sm add-doctors" href="edit.html?entity=doctors" hidden>Добавить</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="table-doctors"></table>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>Пациенты</h2>
+        <a class="btn btn-primary btn-sm add-patients" href="edit.html?entity=patients" hidden>Добавить</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="table-patients"></table>
+      </div>
+    </section>
+  </main>
+  <script src="js/app.js"></script>
+</body>
+</html>

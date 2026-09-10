@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Больница — редактирование</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-page="edit">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">Больница</a>
+      <nav class="topbar-user">
+        <span id="user-username" class="user-username"></span>
+        <span id="user-role" class="role-badge"></span>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">Выйти</button>
+      </nav>
+    </div>
+  </header>
+  <main class="container container-narrow">
+    <div class="card">
+      <div class="card-head">
+        <h1 id="edit-title">Форма</h1>
+      </div>
+      <form id="edit-form" class="form">
+        <div id="form-fields" class="form-grid"></div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+          <button type="button" id="passport-btn" class="btn" hidden>Паспорт</button>
+          <a class="btn btn-ghost" href="index.html">Отмена</a>
+        </div>
+      </form>
+    </div>
+  </main>
+  <script src="js/app.js"></script>
+</body>
+</html>
