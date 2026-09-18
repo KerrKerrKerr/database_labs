@@ -15,3 +15,8 @@ work5_csharp/**/obj/
 # Rust (Работа 6)
 work6_webapp/backend/target/
 work6_webapp/.env
+
+# e2e (Работа 6)
+work6_webapp/node_modules/
+work6_webapp/package-lock.json
+work6_webapp/package.json

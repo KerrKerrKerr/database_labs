@@ -241,6 +241,28 @@ soft delete/restore, валидация «10 цифр», статика 200. **E
 содержащем новую колонку (`passport_number` нет в подписчике) — добавлен фильтр
 колонок по реальной схеме подписчика (`replication_agent.py`).
 
+## 4а. Повторная проверка соответствия (2026-09-18)
+
+Перепроверка ВСЕХ 6 работ на живом стенде (без пересборки БД) — всё работает,
+матрица 28/28 подтверждена:
+
+| Работа | Проверено 2026-09-18 | Результат |
+|---|---|---|
+| 1 | RLS по каждой роли (admin 17, dr_smirnov 3, dr_ivanova 4, dr_kuznetsov 4, p_ivanov 1, guest 0/10 врачей); audit_log закрыт врачу; жёсткий DELETE пойман; `pr_soft_delete/pr_restore` 1→0→1 + записи аудита со старыми/новыми; `fn_check_login` t\|OK / f; политика паролей; bcrypt 7/7; **живая фиксация CONNECT pg_cron < 1 мин**; job_run_details — succeeded; `07_backup.sh` → новый dump 176K; cron 03:00 (dump'ы 09-15, 09-16 в backups/) | ✅ |
+| 2 | ручной агент: UPDATE patients id=15 в main → тот же в sub1 и sub2, `applied=TRUE`; **cron (*/3) сам перенёс** следующее изменение (< 3 мин), подписчики снова = main | ✅ |
+| 3 | `passport_number` — base64-шифр, `fn_get_passport` → 10 цифр; `enc_keys` скрыт от врачей; `pg_tde_is_encrypted(patients/users)=t`; **свежий круг 03+04**: зашифрованный бэкап → restore в чистую БД, счётчики 5/10/17/10/69/7 — 100% совпадение | ✅ |
+| 4 | `pr_fund_value`: 30 экз., 20640.00 руб. (как в отчёте); `pr_reader_debts_report`: 10 книг, 6880.00, штраф 410 (ставка 5) — выше, чем 250 от 09-10, т.к. даты возврата фиксированы в прошлом (просрочка росла: 82 дн × 5); пересчёт верен | ✅ |
+| 5 | `dotnet build` 0 ошибок; живые прогоны: 0/0/0, add→1/0/0, touch→0/0/1, del→0/1/0, COMMIT в одной транзакции; состояние стенда восстановлено (11 строк = 11 файлов, mtime 1:1) | ✅ |
+| 6 | backend :8080; API: admin 17 пациентов + passport_plain (10 цифр), dr_smirnov 3 (passport_plain=null), guest 10/0, 403/401, soft delete/restore через API; **e2e 26/26** (playwright 1.63 + кэш chromium-1140) | ✅ |
+
+Состояние данных: 17 пациентов = 15 базовых + 2 (`Крылов` doctor 2, `Титова`
+doctor 3) — созданы через web-API в демо Работы 6 (09-10), задокументировано;
+поэтому у врачей-2/3 по 4 пациента. RLS сверялся с фактическими назначениями.
+
+Новое: `work1_hospital/check_work1.sh` — автоматическая самопроверка Работы 1
+(~3.5 мин, не деструктивно) и `work1_hospital/Проверка_результатов.md` —
+ручной гайд «как увидеть результаты работы 1».
+
 ## 5. Быстрый старт (всё с нуля)
 
 ```bash
@@ -261,7 +283,7 @@ bash work5_csharp/demo_work5.sh
 /home/ker/bd_project/
 ├── README.md              ← этот файл (общий отчёт + матрица соответствия)
 ├── AGENTS.md              (состояние, ловушки, окружение)
-├── work1_hospital/        (01_structure…06_security, 07_backup.sh, run_all.sh, README.md)
+├── work1_hospital/        (01_structure…06_security, 07_backup.sh, run_all.sh, check_work1.sh, Проверка_результатов.md, README.md)
 ├── work2_replication/     (01_replication_structure.sql, setup/agent/merge, demo_work2.sh, README.md)
 ├── work3_encryption/      (01_passport_encryption.sql, 02_tde_setup.sh, 03/04 backup/restore, README.md)
 ├── work4_library/         (01_structure, 02_test_data, 03_cursor_procedures, demo_work4.sh, README.md)
