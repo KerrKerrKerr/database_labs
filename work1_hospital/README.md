@@ -124,6 +124,35 @@ $ crontab -l
 5. **Аудит** — триггеры `fn_audit` (AFTER INSERT/UPDATE/DELETE, 10 таблиц) +
    `fn_capture_sessions()` (pg_cron) + `fn_log_disconnection(pid)`.
 
+## 7а. Написание врача в клинические таблицы (патч 2026-09-18)
+
+**Было:** у `doctor_role` были GRANT SELECT/UPDATE/INSERT на `patient_diagnoses`
+и `patient_stays`, но RLS-политики — только SELECT. Для команд UPDATE/INSERT
+PostgreSQL не находит разрешающей политики → строки невидимы →
+**`UPDATE 0` без ошибки** (симптом «не могу изменить то, что должен»).
+
+**Стало (`07_rls_write_access.sql`, подключён в `run_all.sh`):**
+
+| Политика | Таблица | Что даёт |
+|---|---|---|
+| `diag_doctor_upd` | patient_diagnoses | врач **редактирует** диагнозы только своих пациентов |
+| `diag_doctor_ins` | patient_diagnoses | врач **ставит** диагнозы только своим пациентам |
+| `stays_doctor_upd` | patient_stays | врач **ведёт** госпитализации только своих пациентов |
+| `stays_doctor_ins` | patient_stays | врач **заводит** госпитализации только своих пациентов |
+
+Привязка «свой пациент» — та же, что у SELECT: `patient_id IN (SELECT id FROM
+patients WHERE doctor_id = get_my_doctor_id())` (и в USING, и в WITH CHECK).
+
+**Проверка (dr_smirnov, пациенты 1–3 — свои; 4+ — чужие):**
+- `UPDATE ... WHERE id=1` (свой) → `UPDATE 1` ✅
+- `UPDATE ... WHERE id=8` (чужой) → `UPDATE 0` (фильтруется) ✅
+- `INSERT ... patient_id=1` (свой) → `INSERT 0 1` ✅
+- `INSERT ... patient_id=4` (чужой) → `ERROR: new row violates row-level security policy` ✅
+- то же для `patient_stays` ✅
+
+Важно: `CREATE POLICY IF NOT EXISTS` в PG 16 **нет** (добавлено в 17) — в патче
+используется `DROP POLICY IF EXISTS … ; CREATE POLICY …` (идемпотентно).
+
 ## 8. Файлы
 
 | Файл | Назначение |
@@ -139,3 +168,4 @@ $ crontab -l
 | run_all.sh | полная развёртка с нуля |
 | check_work1.sh | автоматическая самопроверка задания (не деструктивно, ~3.5 мин) |
 | Проверка_результатов.md | ручной гайд «как увидеть результаты работы 1» |
+| 07_rls_write_access.sql | **патч 2026-09-18**: UPDATE/INSERT-политики doctor_role на patient_diagnoses и patient_stays (только свои пациенты) — лечит «UPDATE 0» |

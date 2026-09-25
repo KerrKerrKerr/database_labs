@@ -1,20 +1,4 @@
--- ============================================================================
--- РАБОТА 1. ЭТАП 3. СИСТЕМА АВТОРИЗАЦИИ: РОЛИ, ПОЛЬЗОВАТЕЛИ, ПРАВА ДОСТУПА
---
--- Логические роли (группы, NOLOGIN):
---   admin_role   - администраторы: все таблицы, все права
---   doctor_role  - врачи: только свои пациенты (RLS), без таблиц аудита
---   patient_role - пациенты: только свои данные (медкарта)
---   guest_role   - гости: только справочная информация о врачах и расписании
---
--- Логин-пользователи (LOGIN) получают права через членство в группе.
--- Связь «логин -> запись БД» хранится в таблице users (doctor_id/patient_id)
--- и используется RLS-политиками через SECURITY DEFINER функции.
--- ============================================================================
 
--- ----------------------------------------------------------------------------
--- ГРУППОВЫЕ РОЛИ
--- ----------------------------------------------------------------------------
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='admin_role')   THEN CREATE ROLE admin_role   NOLOGIN; END IF;
@@ -116,7 +100,7 @@ CREATE POLICY patients_own ON patients FOR SELECT TO patient_role
 
 -- ВРАЧИ: видят только своих пациентов
 DROP POLICY IF EXISTS patients_doctor ON patients;
-CREATE POLICY patients_doctor ON patients FOR SELECT TO doctor_role
+CREATE POLICY patients_doctor ON patients FOR SELECT TO doctor_role --add update
     USING (doctor_id = get_my_doctor_id());
 
 -- МЕДКАРТЫ (diagnoses): пациент — свои; врач — по своим пациентам

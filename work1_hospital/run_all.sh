@@ -33,6 +33,7 @@ run_sql "$DIR/03_auth_roles.sql"
 run_sql "$DIR/04_audit.sql"
 run_sql "$DIR/05_soft_delete.sql"
 run_sql "$DIR/06_security_measures.sql"
+run_sql "$DIR/07_rls_write_access.sql"
 
 # 7. Итоговая сводка
 echo ""
