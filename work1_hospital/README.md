@@ -114,8 +114,12 @@ $ crontab -l
 ## 7. Особенности реализации (важно)
 
 1. **RLS**: политики на patients / patient_diagnoses / patient_stays / work_schedule.
-   Функции `get_my_doctor_id()`, `get_my_patient_id()` — `SECURITY DEFINER`,
-   читают логин через **`session_user`** (в SECURITY DEFINER `current_user` = владелец функции).
+   Функции `get_my_doctor_id()`, `get_my_patient_id()` — `SECURITY INVOKER`,
+   читают логин через **`current_user`** (патч 2026-09-18): так «взятие роли»
+   через `SET ROLE` в psql работает корректно (ранее `SECURITY DEFINER` +
+   `session_user`: `session_user` не меняется при SET ROLE → 0 строк).
+   Ролям `doctor_role`/`patient_role` выдан `SELECT ON users` — функции
+   (INVOKER) читают таблицу от имени вызывающего.
 2. **БYPASSRLS** выдан логин-роли `admin` (через членство в группе не наследуется).
 3. **pg_cron**: `shared_preload_libraries=pg_cron`, `cron.database_name=hospital`,
    job `audit-capture-sessions` — `*/1 * * * *`. Подключение pg_cron по сокету

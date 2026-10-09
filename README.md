@@ -265,6 +265,15 @@ doctor 3) — созданы через web-API в демо Работы 6 (09-1
 (UPDATE/INSERT «только свои пациенты», подключён в `run_all.sh`); поведение
 проверено (свой/чужой, UPDATE/INSERT), e2e web 26/26 после патча.
 
+Второй дефект, найденный при пользовании (09-18): «взятие роли» в psql
+(`SET ROLE dr_ivanova`) давало 0 строк по RLS-таблицам — функции
+`get_my_doctor_id()`/`get_my_patient_id()` были `SECURITY DEFINER` +
+`session_user`, а `session_user` при SET ROLE не меняется. Фикс в
+`03_auth_roles.sql`: функции → **`SECURITY INVOKER` + `current_user`**
+(+`SELECT ON users` для doctor/patient-ролей). Теперь `SET ROLE dr_ivanova`
+→ 4 пациента, `SET ROLE p_ivanov` → только себя; прямой логин и web —
+без изменений (e2e 26/26).
+
 Новое: `work1_hospital/check_work1.sh` — автоматическая самопроверка Работы 1
 (~3.5 мин, не деструктивно) и `work1_hospital/Проверка_результатов.md` —
 ручной гайд «как увидеть результаты работы 1».

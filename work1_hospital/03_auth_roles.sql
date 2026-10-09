@@ -9,7 +9,8 @@
 --
 -- Логин-пользователи (LOGIN) получают права через членство в группе.
 -- Связь «логин -> запись БД» хранится в таблице users (doctor_id/patient_id)
--- и используется RLS-политиками через SECURITY DEFINER функции.
+-- и используется RLS-политиками через функции get_my_doctor_id()/
+-- get_my_patient_id() (SECURITY INVOKER, current_user — см. ниже).
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
@@ -24,21 +25,31 @@ BEGIN
 END $$;
 
 -- ----------------------------------------------------------------------------
--- ФУНКЦИИ ОПРЕДЕЛЕНИЯ «СВОИХ» ЗАПИСЕЙ (SECURITY DEFINER -> без рекурсии RLS)
+-- ФУНКЦИИ ОПРЕДЕЛЕНИЯ «СВОИХ» ЗАПИСЕЙ
+-- SECURITY INVOKER + current_user (патч 2026-09-18):
+--   * current_user меняется при SET ROLE -> «взять роль врача/пациента» в psql
+--     работает корректно (ранее: SECURITY DEFINER + session_user, а session_user
+--     SET ROLE не меняет -> 0 строк);
+--   * при прямом логине (psql, web-backend) current_user = session_user = логин,
+--     поведение не меняется;
+--   * INVOKER читает users от имени вызывающего -> ролям нужен SELECT на users.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION get_my_doctor_id() RETURNS INT
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS
 $$
     SELECT u.doctor_id FROM public.users u
-    WHERE u.username = session_user AND u.role = 'doctor' AND u.active = 1;
+    WHERE u.username = current_user AND u.role = 'doctor' AND u.active = 1;
 $$;
 
 CREATE OR REPLACE FUNCTION get_my_patient_id() RETURNS INT
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS
 $$
     SELECT u.patient_id FROM public.users u
-    WHERE u.username = session_user AND u.role = 'patient' AND u.active = 1;
+    WHERE u.username = current_user AND u.role = 'patient' AND u.active = 1;
 $$;
+
+-- get_my_*_id() выполняется SECURITY INVOKER и читает users от имени вызывающего:
+GRANT SELECT ON users TO doctor_role, patient_role;
 
 -- ----------------------------------------------------------------------------
 -- ПОЛЬЗОВАТЕЛИ (LOGIN). Пароли соответствуют таблице users.
