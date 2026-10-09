@@ -114,6 +114,10 @@ $ crontab -l
 ## 7. Особенности реализации (важно)
 
 1. **RLS**: политики на patients / patient_diagnoses / patient_stays / work_schedule.
+   Пациент может **править только свою запись** `patients`
+   (`patients_self_upd`: `FOR UPDATE ... USING/WITH CHECK (id = get_my_patient_id())`;
+   GRANT UPDATE на patients выдан patient_role). Чужие строки не видны, `id`
+   (IDENTITY) на чужой не переписать.
    Функции `get_my_doctor_id()`, `get_my_patient_id()` — `SECURITY INVOKER`,
    читают логин через **`current_user`** (патч 2026-09-18): так «взятие роли»
    через `SET ROLE` в psql работает корректно (ранее `SECURITY DEFINER` +

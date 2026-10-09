@@ -102,9 +102,10 @@ GRANT SELECT, INSERT, UPDATE ON patients, patient_diagnoses, patient_stays TO do
 -- таблицы аудита врачу НЕ выдаём (SELECT не грантится)
 
 -- ----------------------------------------------------------------------------
--- ПАЦИЕНТ: свои данные + свой лечащий врач
+-- ПАЦИЕНТ: свои данные + свой лечащий врач; СВОЮ запись patients может править
 -- ----------------------------------------------------------------------------
-GRANT SELECT ON patients, patient_diagnoses, patient_stays, doctors, work_schedule TO patient_role;
+GRANT SELECT ON patient_diagnoses, patient_stays, doctors, work_schedule TO patient_role;
+GRANT SELECT, UPDATE ON patients TO patient_role;
 
 -- ----------------------------------------------------------------------------
 -- ROW LEVEL SECURITY
@@ -124,6 +125,12 @@ ALTER ROLE admin_role BYPASSRLS;
 DROP POLICY IF EXISTS patients_own ON patients;
 CREATE POLICY patients_own ON patients FOR SELECT TO patient_role
     USING (id = get_my_patient_id());
+-- и может ПРАВИТЬ ТОЛЬКО СВОЮ запись (USING/WITH CHECK id = свой id:
+-- чужие строки не видны, а id (identity) переписать на чужой нельзя)
+DROP POLICY IF EXISTS patients_self_upd ON patients;
+CREATE POLICY patients_self_upd ON patients FOR UPDATE TO patient_role
+    USING (id = get_my_patient_id())
+    WITH CHECK (id = get_my_patient_id());
 
 -- ВРАЧИ: видят только своих пациентов (запись — UPDATE/INSERT, см. 07_rls_write_access.sql)
 DROP POLICY IF EXISTS patients_doctor ON patients;
