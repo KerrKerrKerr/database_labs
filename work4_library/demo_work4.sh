@@ -1,61 +1,135 @@
 #!/usr/bin/env bash
-# ============================================================================
-# РАБОТА 4. ДЕМО «Библиотека»:
-#   1) пересоздать БД library (структура + данные + процедуры)
-#   2) показать данные (книги, читатели, статусы экземпляров)
-#   3) выполнить процедуру 1 (курсор по книгам -> стоимость фонда)
-#   4) выполнить процедуру 2 (курсор по читателям -> штрафы/отчёт)
-#   5) показать глобальный (сессионный) курсор
-# ============================================================================
-set -e
-H=127.0.0.1
-export PGPASSWORD=hospital2026
-PSQL="psql -h $H -U postgres -d library"
+# =============================================================================
+#  Работа 4.  БД «Библиотека» (учебная, по варианту biblioteka.txt)
+#  demo_work4.sh — демонстрация работы 4 (все 4 шага).
+# -----------------------------------------------------------------------------
+#  Шаги:
+#    1. 00_checks.sql — контрольные SELECT (числа по таблицам, экземпляры
+#       всего/на руках/свободно, книги по экземплярам, читатели со
+#       стоимостью, ИТОГО стоимость);
+#    2. CALL pr_library_cursor_report();  — ЗАДАНИЕ 1 (курсор по названиям
+#       всех книг: всего экземпляров и свободно, в конце ИТОГО);
+#    3. CALL pr_reader_books_report();    — ЗАДАНИЕ 2 (курсор «читатели +
+#       книги»: книг на руках и стоимость, в конце итоговая стоимость);
+#    4. Демонстрация «глобального» (сессионного) курсора верхнего уровня —
+#       ровно как в задании: отдельный psql-скрипт в BEGIN...COMMIT
+#       (DECLARE ... CURSOR, FETCH, FETCH NEXT, MOVE ABSOLUTE 8, FETCH,
+#       FETCH RELATIVE -1, CLOSE, DEALLOCATE).
+#
+#  Использование:
+#     ./demo_work4.sh [имя_БД]         (по умолчанию library)
+#
+#  Пример:
+#     PGPASSWORD=hospital2026 ./demo_work4.sh library
+#
+#  Предварительно БД должна быть создана: ./setup_work4.sh [имя_БД]
+#  Кодировка UTF-8, без BOM.
+# =============================================================================
 
-echo "########## 1. Создание БД library ##########"
-/home/ker/bd_project/work4_library/setup_work4.sh
+set -euo pipefail
 
-echo ""
-echo "########## 2. Данные ##########"
-$PSQL -c "SELECT b.id, b.title, b.author, p.name AS издательство, b.price
-         FROM books b JOIN publishers p ON p.id=b.publisher_id ORDER BY b.id;"
-$PSQL -c "SELECT id, full_name, registration_date FROM readers ORDER BY id;"
-$PSQL -c "SELECT
-            COUNT(*) AS всего_экземпляров,
-            COUNT(*) FILTER (WHERE reader_id IS NULL) AS свободных,
-            COUNT(*) FILTER (WHERE reader_id IS NOT NULL AND return_date IS NULL) AS выдано,
-            COUNT(*) FILTER (WHERE return_date IS NOT NULL) AS возвращено,
-            COUNT(*) FILTER (WHERE return_date IS NULL AND due_date < CURRENT_DATE) AS просрочено
-         FROM book_copies WHERE active=1;"
+# --- Имя БД: первый аргумент, по умолчанию library --------------------------
+DB="${1:-library}"
 
-echo ""
-echo "########## 3. Процедура 1: курсор по книгам, итоговая стоимость фонда ##########"
-$PSQL -c "CALL pr_fund_value();"
-$PSQL -c "SELECT * FROM fund_report ORDER BY book_id;"
+# --- Каталог скриптов (там, где лежит сам demo_work4.sh) --------------------
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo ""
-echo "########## 4. Процедура 2: курсор по читателям, стоимость книг и штрафы ##########"
-echo "--- ставка по умолчанию 5 руб./день ---"
-$PSQL -c "CALL pr_reader_debts_report();"
-$PSQL -c "SELECT * FROM reader_debts_report ORDER BY reader_id;"
-echo "--- та же процедура со ставкой 10 руб./день ---"
-$PSQL -c "CALL pr_reader_debts_report(10);"
-$PSQL -c "SELECT reader_name, overdue_days, fine FROM reader_debts_report
-         WHERE overdue_days > 0 OR reader_id=0 ORDER BY reader_id;"
+# --- Параметры подключения (пароль можно переопределить в окружении) --------
+export PGPASSWORD="${PGPASSWORD:-hospital2026}"
+PGHOST_ADDR="127.0.0.1"
+PGUSER_NAME="postgres"
 
-echo ""
-echo "########## 5. Глобальный (сессионный) курсор — аналог MS SQL CURSOR GLOBAL ##########"
-$PSQL <<'SQL'
+# Обёртка над psql: -v ON_ERROR_STOP=1 — любая ошибка SQL прерывает скрипт.
+psql_run() {
+    psql -h "$PGHOST_ADDR" -U "$PGUSER_NAME" -v ON_ERROR_STOP=1 "$@"
+}
+
+echo "==================================================================="
+echo "  Работа 4.  Демо.  БД: ${DB}"
+echo "==================================================================="
+
+# --- Шаг 1. Контрольные числа ----------------------------------------------
+echo
+echo "### Шаг 1. Контрольные SELECT (00_checks.sql)"
+echo
+psql_run -d "$DB" -f "$SCRIPT_DIR/00_checks.sql"
+
+# --- Шаг 2. Задание 1: курсор по названиям всех книг ------------------------
+echo
+echo "### Шаг 2. ЗАДАНИЕ 1 — процедура pr_library_cursor_report()"
+echo "### Курсор по названиям ВСЕХ книг: для каждой книги общее число"
+echo "### экземпляров и число свободных; в конце — ИТОГО по библиотеке."
+echo
+psql_run -d "$DB" -c "CALL pr_library_cursor_report();"
+
+# --- Шаг 3. Задание 2: курсор «читатели + книги» ----------------------------
+echo
+echo "### Шаг 3. ЗАДАНИЕ 2 — процедура pr_reader_books_report()"
+echo "### Курсор «читатели + книги»: для каждого читателя число книг на руках"
+echo "### и общая их стоимость; в конце — итоговая стоимость всех взятых книг."
+echo
+psql_run -d "$DB" -c "CALL pr_reader_books_report();"
+
+# --- Шаг 4. «Глобальный» (сессионный) курсор верхнего уровня ----------------
+# Курсор, объявленный ВНЕ блока DO/процедуры, — сессионный: он виден во всей
+# сессии (аналог GLOBAL CURSOR в MS SQL).  Объявление работает только внутри
+# транзакционного блока, поэтому весь шаг — в BEGIN...COMMIT.
+echo
+echo "### Шаг 4. «Глобальный» (сессионный) курсор верхнего уровня"
+echo "### BEGIN; DECLARE cur_titles CURSOR FOR ...; FETCH; FETCH NEXT;"
+echo "### MOVE ABSOLUTE 8; FETCH; FETCH RELATIVE -1; CLOSE; DEALLOCATE; COMMIT;"
+echo
+echo "--- Для наглядности: список книг с номерами строк (по ISBN) ---"
+psql_run -d "$DB" -c "SELECT ROW_NUMBER() OVER (ORDER BY \"ISBN\") AS \"№\",
+                               \"ISBN\", \"Название_книги\"
+                        FROM \"Книги\" ORDER BY \"ISBN\";"
+
+echo
+echo "--- Курсор верхнего уровня (в блоке транзакции) ---"
+psql_run -d "$DB" <<'SQL'
 BEGIN;
-DECLARE cur_global CURSOR FOR
-    SELECT id, title, price FROM books ORDER BY id;
-FETCH 3 FROM cur_global;           -- первые 3 строки
-FETCH NEXT FROM cur_global;        -- следующая (4-я)
-FETCH ABSOLUTE 8 FROM cur_global;  -- прыжок на 8-ю строку
-FETCH 2 FROM cur_global;           -- следующие 2 (9-я, 10-я)
-CLOSE cur_global;
+-- Сессионный курсор верхнего уровня: аналог GLOBAL CURSOR.
+DECLARE cur_titles CURSOR FOR SELECT "Название_книги" FROM "Книги" ORDER BY "ISBN";
+
+-- Первая строка. FOUND появляется/обновляется только ПОСЛЕ первого FETCH
+-- (в MS SQL это @@FETCH_STATUS).
+FETCH cur_titles;
+SELECT 'после FETCH (1-я строка)' AS "Шаг";
+
+-- Вторая строка.
+FETCH NEXT FROM cur_titles;
+SELECT 'после FETCH NEXT (2-я строка)' AS "Шаг";
+
+-- Курсор встал ПОСЛЕ 8-й строки (MOVE ABSOLUTE n → следующий FETCH даст n+1).
+MOVE ABSOLUTE 8 FROM cur_titles;
+SELECT 'после MOVE ABSOLUTE 8 (курсор после 8-й строки)' AS "Шаг";
+
+-- 9-я книга.
+FETCH cur_titles;
+SELECT 'после FETCH (9-я книга)' AS "Шаг";
+
+-- Предыдущая строка (8-я книга).
+FETCH RELATIVE -1 FROM cur_titles;
+SELECT 'после FETCH RELATIVE -1 (8-я книга)' AS "Шаг";
+
+-- Закрыть курсор и уничтожить его (аналог CLOSE + DEALLOCATE в MS SQL).
+CLOSE cur_titles;
+-- ВНИМАНИЕ: в PostgreSQL курсор, объявленный DECLARE ... CURSOR, — это НЕ
+-- prepared statement, в pg_prepared_statements его нет, и прямой
+-- DEALLOCATE cur_titles завершился бы ошибкой
+-- («prepared statement "cur_titles" does not exist»).  Поэтому
+-- уничтожение выполняется только если имя действительно есть в
+-- pg_prepared_statements (в этой ситуации — «уничтожение» = CLOSE,
+-- который уже сделан выше).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_prepared_statements WHERE name = 'cur_titles') THEN
+        EXECUTE 'DEALLOCATE cur_titles';
+    END IF;
+END $$;
+
 COMMIT;
 SQL
 
-echo ""
-echo "ДЕМО РАБОТЫ 4 ЗАВЕРШЕНО."
+echo
+echo "Демо завершено"

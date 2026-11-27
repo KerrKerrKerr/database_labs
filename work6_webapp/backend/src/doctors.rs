@@ -15,6 +15,10 @@ use crate::state::{
 };
 
 // salary::float8 — NUMERIC в postgres-types 0.2.14 декодируется в f64 только через FLOAT8
+// (чтение). На ПИСЬМЕ salary передаём как $n::float8: без каста сервер выводит тип
+// параметра из контекста колонки (numeric), а Option<f64> в NUMERIC не сериализуется
+// («cannot convert between the Rust type Option<f64> and the Postgres type numeric»).
+// float8→numeric в контексте назначения — implicit assignment-cast (проверено PREPARE).
 const DOCTOR_COLS: &str = "id, first_name, last_name, middle_name, spec_id, department_id, \
                            phone, email, hire_date, salary::float8, active";
 
@@ -119,7 +123,7 @@ pub async fn doctor_create(
             &format!(
                 "INSERT INTO doctors (first_name, last_name, middle_name, spec_id, department_id, \
                  phone, email, hire_date, salary) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, CURRENT_DATE), $9) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, CURRENT_DATE), $9::float8) \
                  RETURNING {DOCTOR_COLS}"
             ),
             &[
@@ -155,7 +159,7 @@ pub async fn doctor_update(
                 "UPDATE doctors SET \
                  first_name = $1, last_name = $2, middle_name = $3, spec_id = $4, \
                  department_id = $5, phone = $6, email = $7, \
-                 hire_date = COALESCE($8, CURRENT_DATE), salary = $9 \
+                 hire_date = COALESCE($8, CURRENT_DATE), salary = $9::float8 \
                  WHERE id = $10 RETURNING {DOCTOR_COLS}"
             ),
             &[

@@ -1,73 +1,153 @@
--- ============================================================================
--- РАБОТА 4. БД «Библиотека» — СТРУКТУРА
--- Таблицы: publishers, genres, books, book_genres, readers, book_copies
--- Стилистика как в Работе 1: латиница snake_case, PK IDENTITY, active (1/0)
--- ============================================================================
-SET client_encoding = 'UTF8';
+-- =============================================================================
+-- 01_structure.sql — структура учебной БД «Библиотека» (Работа 4)
+-- -----------------------------------------------------------------------------
+-- Перенос схемы из MS SQL-скрипта library.sql на PostgreSQL 16.
+-- Все имена таблиц и столбцов — КИРИЛЛИЦЕЙ, точно как в источнике, поэтому
+-- они взяты в двойные кавычки (quoted identifiers в PostgreSQL).
+-- Типы приведены к PostgreSQL: nvarchar -> varchar, bit -> boolean, date -> date.
+--
+-- Состав (7 таблиц):
+--   "Авторы"          — авторы книг (PK Id_автора)
+--   "Каталог"         — справочник областей знаний (PK Код_знаний)
+--   "Книги"           — книги (PK ISBN)
+--   "База"            — связка книга↔автор, m:n (PK ISBN + Id_автора)
+--   "Область_знаний"  — связка книга↔область знаний, m:n (PK ISBN + Код_знаний)
+--   "Читатели"        — читательские билеты (PK Номер_чит_билета)
+--   "Экземпляр"       — экземпляры книг (PK Id_номер)
+--
+-- Внешние ключи — как в источнике (FK_База_Авторы, FK_База_Книги,
+-- FK_Область_знаний_Каталог, FK_Область_знаний_Книги,
+-- FK_Экземпляр_Книги1, FK_Экземпляр_Читатели).
+--
+-- СЕМАНТИКА "Присутствие" (в источнике тип bit):
+--     1 -> TRUE  — экземпляр ЕСТЬ в библиотеке (свободен, не выдан);
+--     0 -> FALSE — экземпляр ВЫДАН читателю (на руках).
+--   То есть «взять книгу» = NOT "Присутствие".
+--
+-- Файл идемпотентен: DROP TABLE IF EXISTS ... CASCADE в начале, затем
+-- CREATE TABLE, затем ALTER TABLE ... ADD CONSTRAINT для внешних ключей.
+-- CREATE DATABASE здесь НЕТ — БД создаёт setup-скрипт.
+-- Кодировка UTF-8, без BOM.
+-- =============================================================================
 
--- Издательства
-CREATE TABLE publishers (
-    id          INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name        TEXT        NOT NULL UNIQUE,
-    country     TEXT,
-    active      SMALLINT    NOT NULL DEFAULT 1 CHECK (active IN (0,1))
+SET client_encoding TO 'UTF8';
+
+BEGIN;
+
+-- ---------------------------------------------------------------------------
+-- 1. Удаление существующих таблиц (порядок обратный зависимостям; CASCADE
+--    снимает остаточные FK, если предыдущий прогон был частичным).
+-- ---------------------------------------------------------------------------
+DROP TABLE IF EXISTS "Экземпляр"      CASCADE;
+DROP TABLE IF EXISTS "Область_знаний" CASCADE;
+DROP TABLE IF EXISTS "База"           CASCADE;
+DROP TABLE IF EXISTS "Читатели"       CASCADE;
+DROP TABLE IF EXISTS "Книги"          CASCADE;
+DROP TABLE IF EXISTS "Каталог"        CASCADE;
+DROP TABLE IF EXISTS "Авторы"         CASCADE;
+
+-- ---------------------------------------------------------------------------
+-- 2. Создание таблиц
+-- ---------------------------------------------------------------------------
+
+-- Авторы книг
+CREATE TABLE "Авторы" (
+    "Id_автора" int          NOT NULL,
+    "Фамилия"   varchar(50)  NOT NULL,
+    "Имя"       varchar(20)  NOT NULL,
+    "Отчество"  varchar(20)  NOT NULL,
+    CONSTRAINT "PK_Авторы" PRIMARY KEY ("Id_автора")
 );
 
--- Жанры
-CREATE TABLE genres (
-    id          INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name        TEXT        NOT NULL UNIQUE,
-    active      SMALLINT    NOT NULL DEFAULT 1 CHECK (active IN (0,1))
+-- Справочник областей знаний
+CREATE TABLE "Каталог" (
+    "Код_знаний"           int         NOT NULL,
+    "Наименование_области" varchar(50) NOT NULL,
+    CONSTRAINT "PK_Каталог" PRIMARY KEY ("Код_знаний")
 );
 
--- Книги (цена за экземпляр)
-CREATE TABLE books (
-    id            INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    title         TEXT         NOT NULL,
-    author        TEXT         NOT NULL,
-    publisher_id  INT          REFERENCES publishers(id),
-    publish_year  INT          CHECK (publish_year BETWEEN 1450 AND 2100),
-    pages         INT          CHECK (pages > 0),
-    price         NUMERIC(10,2) NOT NULL CHECK (price >= 0),
-    active        SMALLINT     NOT NULL DEFAULT 1 CHECK (active IN (0,1))
+-- Книги
+CREATE TABLE "Книги" (
+    "ISBN"                int          NOT NULL,
+    "Название_книги"      varchar(100) NOT NULL,
+    "Год_издания"         int,
+    "Количество_страниц"  int,
+    "Стоимость"           int,
+    CONSTRAINT "PK_Книги" PRIMARY KEY ("ISBN")
 );
 
--- Книги × жанры (m:n)
-CREATE TABLE book_genres (
-    book_id     INT NOT NULL REFERENCES books(id),
-    genre_id    INT NOT NULL REFERENCES genres(id),
-    PRIMARY KEY (book_id, genre_id)
+-- Связка «книга ↔ автор» (m:n)
+CREATE TABLE "База" (
+    "ISBN"      int NOT NULL,
+    "Id_автора" int NOT NULL,
+    CONSTRAINT "PK_База" PRIMARY KEY ("ISBN", "Id_автора")
 );
 
--- Читатели
-CREATE TABLE readers (
-    id                 INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    full_name          TEXT NOT NULL,
-    phone              TEXT,
-    registration_date  DATE NOT NULL DEFAULT CURRENT_DATE,
-    active             SMALLINT NOT NULL DEFAULT 1 CHECK (active IN (0,1))
+-- Связка «книга ↔ область знаний» (m:n)
+CREATE TABLE "Область_знаний" (
+    "ISBN"       int NOT NULL,
+    "Код_знаний" int NOT NULL,
+    CONSTRAINT "PK_Область_знаний" PRIMARY KEY ("ISBN", "Код_знаний")
 );
 
--- Экземпляры книг (физические копии в библиотеке)
---   reader_id IS NULL            -> экземпляр свободен (в фонде)
---   reader_id + return_date NULL -> выдан читателю (активная выдача)
---   reader_id + return_date      -> возвращён (история выдачи)
-CREATE TABLE book_copies (
-    id           INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    book_id      INT  NOT NULL REFERENCES books(id),
-    reader_id    INT  REFERENCES readers(id),
-    issue_date   DATE,
-    due_date     DATE,                 -- срок возврата
-    return_date  DATE,
-    active       SMALLINT NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
-    CHECK (return_date IS NULL OR (issue_date IS NOT NULL AND issue_date <= return_date)),
-    CHECK (due_date IS NULL OR due_date > issue_date)
+-- Читатели (читательские билеты)
+CREATE TABLE "Читатели" (
+    "Номер_чит_билета" int          NOT NULL,
+    "ФИО"              varchar(50)  NOT NULL,
+    "Адрес"            varchar(100),
+    "Телефон"          int,
+    "Дата_рождения"    date         NOT NULL,
+    CONSTRAINT "PK_Читатели" PRIMARY KEY ("Номер_чит_билета")
 );
 
--- Индексы под запросы курсоров
-CREATE INDEX idx_copies_book   ON book_copies(book_id);
-CREATE INDEX idx_copies_reader ON book_copies(reader_id);
-CREATE INDEX idx_books_pub     ON books(publisher_id);
+-- Экземпляры книг
+CREATE TABLE "Экземпляр" (
+    "Id_номер"         int     NOT NULL,
+    -- "Присутствие": TRUE — экземпляр в библиотеке (свободен),
+    --                FALSE — выдан читателю (на руках). В источнике bit: 1/0.
+    "Присутствие"      boolean NOT NULL,
+    "Дата_выдачи"      date,
+    "Дата_возврата"    date,
+    "ISBN"             int     NOT NULL,
+    "Номер_чит_билета" int,
+    CONSTRAINT "PK_Экземпляр" PRIMARY KEY ("Id_номер")
+);
 
-COMMENT ON TABLE  book_copies IS 'Экземпляры: reader_id NULL = свободен, return_date NULL = выдан';
-COMMENT ON COLUMN books.price IS 'Цена одного экземпляра, руб.';
+-- ---------------------------------------------------------------------------
+-- 3. Внешние ключи (как в источнике)
+-- ---------------------------------------------------------------------------
+ALTER TABLE "База"
+    ADD CONSTRAINT "FK_База_Авторы" FOREIGN KEY ("Id_автора")
+    REFERENCES "Авторы" ("Id_автора");
+
+ALTER TABLE "База"
+    ADD CONSTRAINT "FK_База_Книги" FOREIGN KEY ("ISBN")
+    REFERENCES "Книги" ("ISBN");
+
+ALTER TABLE "Область_знаний"
+    ADD CONSTRAINT "FK_Область_знаний_Каталог" FOREIGN KEY ("Код_знаний")
+    REFERENCES "Каталог" ("Код_знаний");
+
+ALTER TABLE "Область_знаний"
+    ADD CONSTRAINT "FK_Область_знаний_Книги" FOREIGN KEY ("ISBN")
+    REFERENCES "Книги" ("ISBN");
+
+ALTER TABLE "Экземпляр"
+    ADD CONSTRAINT "FK_Экземпляр_Книги1" FOREIGN KEY ("ISBN")
+    REFERENCES "Книги" ("ISBN");
+
+ALTER TABLE "Экземпляр"
+    ADD CONSTRAINT "FK_Экземпляр_Читатели" FOREIGN KEY ("Номер_чит_билета")
+    REFERENCES "Читатели" ("Номер_чит_билета");
+
+COMMIT;
+
+-- ---------------------------------------------------------------------------
+-- Контроль: список созданных таблиц
+-- ---------------------------------------------------------------------------
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+  AND table_name IN ('Авторы', 'Каталог', 'Книги', 'База',
+                     'Область_знаний', 'Читатели', 'Экземпляр')
+ORDER BY table_name;
