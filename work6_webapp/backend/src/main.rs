@@ -1,5 +1,6 @@
 mod auth;
 mod departments;
+mod diagnoses;
 mod doctors;
 mod error;
 mod patients;
@@ -69,6 +70,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(patients::patient_set_passport),
         )
         .route("/api/specializations", get(specializations::specializations_list))
+        .route("/api/diseases", get(diagnoses::diseases_list))
+        .route(
+            "/api/diagnoses",
+            get(diagnoses::diagnoses_list).post(diagnoses::diagnosis_create),
+        )
+        .route(
+            "/api/diagnoses/{id}",
+            get(diagnoses::diagnosis_get)
+                .put(diagnoses::diagnosis_update)
+                .delete(diagnoses::diagnosis_delete),
+        )
+        .route(
+            "/api/diagnoses/{id}/restore",
+            post(diagnoses::diagnosis_restore),
+        )
         .fallback_service(tower_http::services::ServeDir::new(static_dir.clone()))
         .with_state(state);
 

@@ -77,7 +77,9 @@ sudo grep -c 'SECRET' /var/lib/postgresql/16/main/base/<dboid>/<файл_enc>   
 #   -> /home/ker/bd_project/backups/hospital_<ts>.sql.gz.enc (AES-256-CBC, внутри gzip)
 #   ключ: /var/lib/pgsql-tde/backup.key (32 байта, права 600)
 
-./04_restore_encrypted_backup.sh <файл.enc> hospital_restore_test
+./04_restore_encrypted_backup.sh <файл.enc | имя_БД> hospital_restore_test
+#   если передано имя БД (hospital) — берётся самый свежий hospital_*.sql.gz.enc из backups/
+#   ошибка ключа/повреждение файла ловится ДО удаления целевой БД (pipefail + gzip -t)
 #   openssl dec | gunzip | psql  (+ фильтр pg_cron/pg_tde для «чистой» БД)
 #   сверяет количество строк оригинала и восстановленного
 ```

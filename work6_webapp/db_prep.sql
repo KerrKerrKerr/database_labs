@@ -34,3 +34,9 @@ GRANT EXECUTE ON PROCEDURE pr_restore(TEXT, INT)     TO doctor_role, patient_rol
 --    недостаточно: doctor/patient/guest падают на «permission denied for function».
 --    Значение ветки по-прежнему вычисляется только для admin (условие CASE).
 GRANT EXECUTE ON FUNCTION fn_get_passport(INT) TO doctor_role, patient_role, guest_role;
+
+-- 6) Диагнозы: справочник заболеваний нужен всем (выпадающий список на форме).
+--    SELECT на patient_diagnoses врачу/пациенту уже выдан в 03_auth_roles.sql,
+--    гостю — нет (и не нужен: RLS всё равно не даёт строк, а список должен быть
+--    пустым, а не «permission denied»).
+GRANT SELECT ON diseases TO patient_role, guest_role;

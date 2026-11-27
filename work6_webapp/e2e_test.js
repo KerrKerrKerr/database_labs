@@ -176,7 +176,73 @@ function cleanupUiTest() {
     check('CRUD: ссылка редактирования пациента', false, 'не найдена');
   }
 
-  await browser.close();
+  // ===== ДИАГНОЗЫ (врач): список + создание + правка =====
+await page.goto(BASE + '/login.html');
+await page.fill('input[name="username"]', 'dr_smirnov');
+await page.fill('input[name="password"]', 'DrSmirnov2026!');
+await page.click('button[type="submit"]');
+await page.waitForURL('**/index.html', { timeout: 8000 });
+await page.waitForTimeout(900);
+
+// ссылка «Диагнозы» есть в шапке и колонка у пациентов
+check('diag: ссылка «Диагнозы» в шапке', (await page.locator('a[href="diagnoses.html"]').count()) >= 1);
+check('diag: колонка «Диагнозы» у пациентов',
+  (await page.locator('#table-patients th:has-text("Диагнозы")').count()) === 1);
+
+const docDiags = await (async () => {
+  const r = await page.request.get(BASE + '/api/diagnoses');
+  return r.ok ? await r.json() : [];
+})();
+check('diag: врач видит диагнозы своих пациентов', docDiags.length > 0, `строк: ${docDiags.length}`);
+
+// страница диагнозов
+await page.click('a[href="diagnoses.html"]');
+await page.waitForURL('**/diagnoses.html', { timeout: 5000 });
+await page.waitForSelector('#table-diagnoses tbody tr', { timeout: 8000 });
+const rowsBefore = await page.locator('#table-diagnoses tbody tr').count();
+check('diag: страница открылась, список непустой', rowsBefore > 0, `строк: ${rowsBefore}`);
+check('diag: кнопка «Добавить» видна врачу', await page.locator('#add-diag').isVisible());
+
+// создание
+await page.click('#add-diag');
+await page.waitForSelector('#diag-form-card:not([hidden])', { timeout: 5000 });
+await page.selectOption('select[name="patient_id"]', { index: 1 });
+await page.selectOption('select[name="disease_id"]', { index: 1 });
+await page.fill('input[name="notes"]', 'UI-Тест диагноз');
+await page.click('#diag-form button[type="submit"]');
+await page.waitForFunction((n) => document.querySelectorAll('#table-diagnoses tbody tr').length > n,
+  rowsBefore, { timeout: 8000 });
+const rowsAfter = await page.locator('#table-diagnoses tbody tr').count();
+check('diag: создание через форму', rowsAfter === rowsBefore + 1, `${rowsBefore} -> ${rowsAfter}`);
+const newRow = page.locator('#table-diagnoses tbody tr', { hasText: 'UI-Тест диагноз' }).first();
+check('diag: новая запись в списке', (await newRow.count()) === 1);
+
+// правка
+await newRow.locator('button', { hasText: 'Изменить' }).click();
+await page.waitForSelector('#diag-form-card:not([hidden])', { timeout: 5000 });
+await page.selectOption('select[name="disease_id"]', { index: 2 });
+await page.fill('input[name="notes"]', 'UI-Тест диагноз изменён');
+await page.click('#diag-form button[type="submit"]');
+await page.waitForFunction(() =>
+  [...document.querySelectorAll('#table-diagnoses tbody tr')]
+    .some((tr) => tr.textContent.includes('UI-Тест диагноз изменён')), { timeout: 8000 });
+check('diag: правка через форму', true);
+
+// чужая запись: врач не видит пациентов без себя (RLS) — проверяем на уровне API
+const other = await page.request.get(BASE + '/api/diagnoses?patient_id=5');
+const otherRows = other.ok ? await other.json() : [];
+check('diag: RLS — чужой пациент не отдаёт диагнозы', otherRows.length === 0, `строк: ${otherRows.length}`);
+
+// очистка: soft-delete тестовых диагнозов (через API врача)
+const created = docDiags.length;
+const after = await (async () => { const r = await page.request.get(BASE + '/api/diagnoses'); return r.ok ? await r.json() : []; })();
+for (const d of after.filter((x) => (x.notes || '').startsWith('UI-Тест диагноз'))) {
+  await page.request.delete(BASE + '/api/diagnoses/' + d.id);
+}
+const cleaned = await (async () => { const r = await page.request.get(BASE + '/api/diagnoses'); return r.ok ? await r.json() : []; })();
+check('diag: тестовые записи убраны', cleaned.length === created, `${cleaned.length} из ${created}`);
+
+await browser.close();
 
   // финальная очистка: жёстко удалить все «UI-Тест» (включая мягко удалённые)
   cleanupUiTest();

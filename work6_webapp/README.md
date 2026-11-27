@@ -44,6 +44,24 @@ delete / restore). Удаление — **soft** через `pr_soft_delete(tabl
 триггером `trg_no_hard_delete` — его не трогаем. Паспорт пациента — `pr_set_passport`
 (шифрование pgcrypto в БД, 10 цифр).
 
+### Диагнозы пациентов (`diagnoses.html`, `backend/src/diagnoses.rs`)
+Врач **видит и правит** диагнозы своих пациентов (пациент — только свои, гость —
+нет доступа). Реализовано без «ручных» проверок в коде: врач подключается к PG
+от своего имени, а RLS-политики БД (`diag_doctor`, `diag_doctor_ins`,
+`diag_doctor_upd`, `diag_own`) сами ограничивают выборку и запись.
+
+- `GET /api/diagnoses[?patient_id=&include_inactive=]` — список (JOIN'ы дают
+  `patient_name`, `doctor_name`, `disease_name`, `icd_code`);
+- `GET /api/diagnoses/{id}` — карточка; `POST` — создать (пациент/болезнь проверяются
+  на видимость → иначе `404`; `doctor_id` берётся из `get_my_doctor_id()`);
+- `PUT /api/diagnoses/{id}` — правка (болезнь/дата/примечания; пациента не меняем);
+- `DELETE` — soft через `pr_soft_delete`; `POST .../restore` — только admin;
+- `GET /api/diseases` — справочник (код МКБ-10 + название) для `<select>`.
+
+UI: страница `diagnoses.html` (список + форма «Добавить/Изменить»), кнопка в шапке
+на всех страницах, в таблице пациентов — колонка **«Диагнозы»** со ссылкой
+`diagnoses.html?patient=<id>`.
+
 ### Матрица прав (кратко)
 | Операция | admin | doctor | patient | guest |
 |---|:---:|:---:|:---:|:---:|
@@ -54,13 +72,21 @@ delete / restore). Удаление — **soft** через `pr_soft_delete(tabl
 | удалить patient | ✓ | свои | – | – |
 | паспорт patient | ✓ | свои | – | – |
 | passport_plain в ответе | ✓ | – | – | – |
+| читать диагнозы | все | свои | себя | – |
+| добавить/изменить диагноз | ✓ | свои пациенты | – | – |
+| удалить диагноз (soft) | ✓ | свои пациенты | – | – |
+| восстановить диагноз | ✓ | – | – | – |
+| справочник заболеваний | ✓ | ✓ | ✓ | ✓ |
 
 ### Frontend
-`login.html` (вход), `index.html` (3 таблицы + «Показать удалённые» для admin),
-`edit.html?entity=&id=` (создание/редактирование, справочники-select, кнопка
-«Паспорт»), `delete.html?entity=&id=` (удаление/восстановление). Кнопки скрываются
+`login.html` (вход), `index.html` (3 таблицы + «Показать удалённые» для admin +
+колонка «Диагнозы»), `edit.html?entity=&id=` (создание/редактирование, справочники-select,
+кнопка «Паспорт»), `delete.html?entity=&id=` (удаление/восстановление),
+`diagnoses.html?patient=<id>` (список диагнозов + форма). Кнопки скрываются
 по роли (`canAdd/canEdit/canDelete/canSetPassport`); защита всё равно на backend.
 Все запросы — `fetch(..., {credentials:'same-origin'})`; `401` → `login.html`.
+Favicon: `favicon.ico`, `favicon.svg`, `favicon-16/32.png`, `apple-touch-icon.png`
+(подключены на всех страницах, в т.ч. `login.html`).
 
 ## Подготовка БД (`db_prep.sql`, от postgres, идемпотентно)
 - `GRANT SELECT ON departments TO patient_role/guest_role;` (departments видят все)
@@ -69,6 +95,8 @@ delete / restore). Удаление — **soft** через `pr_soft_delete(tabl
 - `CREATE POLICY patients_doctor_upd ON patients FOR UPDATE TO doctor_role USING (doctor_id = get_my_doctor_id());`
   (иначе `pr_soft_delete`/UPDATE врача «не видят» даже своих пациентов)
 - `GRANT EXECUTE ON PROCEDURE pr_soft_delete/pr_restore TO doctor_role, patient_role, guest_role;`
+- `GRANT SELECT ON diseases TO patient_role, guest_role;` (справочник для формы диагнозов;
+  на `patient_diagnoses` гранты врачу/пациенту уже есть в `03_auth_roles.sql`)
 
 ## Запуск
 
@@ -91,6 +119,10 @@ cd backend && cargo build --release
 - soft delete → `active=false` → restore → `active=true`
 - паспорт: `pr_set_passport` 200 / 5 цифр → 400 «10 цифр»
 - статика: `/`, `login/index/edit/delete.html`, `css`, `js` → все **200**
+- диагнозы: список по ролям — admin **18**, dr_smirnov **5**, dr_ivanova **3**,
+  dr_kuznetsov **4**, p_ivanov **2**, p_sidorova **1**, guest **403**;
+  `?patient_id=` фильтрует; `POST` своему пациенту → **201**, чужому → **404**,
+  пациентом → **403**; `PUT` → **200**; справочник `/api/diseases` → 12
 
 ### E2E в headless-браузере (e2e_test.js, 26 проверок — ВСЕ OK)
 - логин (верный/неверный), username в шапке
@@ -98,6 +130,11 @@ cd backend && cargo build --release
 - doctor: 3 пациента, без колонки «Паспорт», «Добавить» скрыт; guest: 0 пациентов / 10 врачей; patient: 1 (себя)
 - CRUD через UI: создание отделения → в списке → «Удалить» (delete.html) → исчезает из активных → «Восстановить» → возвращается
 - редактирование пациента: форма заполнена (first_name «Пётр»)
+- диагнозы: страница `diagnoses.html` открывается, у врача 5 строк, форма создания
+  работает (пациент + заболевание + дата + примечания), «Изменить» правит запись;
+  колонка «Диагнозы» на главной ведёт на `diagnoses.html?patient=<id>`
+- favicon: `/favicon.ico`, `.svg`, `-16/32.png`, `apple-touch-icon.png` → 200,
+  `link[rel=icon]` присутствует на всех 5 страницах, 404 в консоли нет
 
 > E2E требует `playwright` (npm) и chromium; скрипт запускается с кэшированным
 > браузером: `node e2e_test.js` (нужен запущенный backend на :8080).

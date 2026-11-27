@@ -142,6 +142,7 @@ function renderHeader(me) {
 
 async function initHeader() {
   const me = await api('/api/me');
+  window.__me = me;
   renderHeader(me);
   return me;
 }
@@ -197,6 +198,7 @@ function renderTable(table, entity, rows, me, maps) {
     columns.push({ key: 'passport_plain', label: 'Паспорт' });
   }
   if (me.showInactive) columns.push({ key: 'active', label: 'Активен', type: 'bool' });
+  if (entity === 'patients') columns.push({ key: '__diags', label: 'Диагнозы' });
   if (canEdit(me.role) || canDelete(me.role, entity)) {
     columns.push({ key: '__actions', label: 'Действия' });
   }
@@ -244,6 +246,12 @@ function renderTable(table, entity, rows, me, maps) {
           a.textContent = 'Удалить';
           td.appendChild(a);
         }
+      } else if (c.key === '__diags') {
+        const a = document.createElement('a');
+        a.className = 'btn btn-sm';
+        a.href = 'diagnoses.html?patient=' + row.id;
+        a.textContent = 'Показать';
+        td.appendChild(a);
       } else {
         td.textContent = cellText(c, row, maps);
       }
@@ -564,8 +572,280 @@ function initLogin() {
   });
 }
 
+// ===========================================================================
+// ДИАГНОЗЫ (Работа 6): список + добавление/правка.
+// Права: admin — всё; doctor — свои пациенты (RLS в БД); patient — только свои.
+// ===========================================================================
+
+async function initDiagnoses() {
+  let me;
+  try {
+    me = await initHeader();
+  } catch {
+    return;
+  }
+  const canWrite = me.role === 'admin' || me.role === 'doctor';
+
+  const filterPatient = qs('patient');
+  if (filterPatient) {
+    const chip = document.createElement('span');
+    chip.className = 'user-username';
+    chip.textContent = 'Пациент: ' + filterPatient;
+    document.querySelector('.card-head')?.appendChild(chip);
+  }
+
+  const addBtn = document.getElementById('add-diag');
+  if (addBtn) {
+    addBtn.hidden = !canWrite;
+    addBtn.addEventListener('click', () => openDiagForm(null));
+  }
+
+  const cancelBtn = document.getElementById('diag-cancel');
+  if (cancelBtn) cancelBtn.addEventListener('click', () => hideDiagForm());
+
+  const form = document.getElementById('diag-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = formControl(form, 'id').value;
+    const body = collectDiagForm();
+    if (!body.patient_id) return alert('Выберите пациента');
+    if (!body.disease_id) return alert('Выберите заболевание');
+    const submit = form.querySelector('button[type=submit]');
+    submit.disabled = true;
+    try {
+      if (id) await api('/api/diagnoses/' + id, { method: 'PUT', body: JSON.stringify(body) });
+      else await api('/api/diagnoses', { method: 'POST', body: JSON.stringify(body) });
+      hideDiagForm();
+      await refreshDiagTable();
+    } catch (err) {
+      alert(err.message);
+      submit.disabled = false;
+    }
+  });
+
+  await refreshDiagTable();
+}
+
+function hideDiagForm() {
+  const card = document.getElementById('diag-form-card');
+  if (card) card.hidden = true;
+}
+
+function collectDiagForm() {
+  const form = document.getElementById('diag-form');
+  const sel = formControl(form, 'patient_id');
+  const id = formControl(form, 'id').value;
+  // При правке селект пациента disabled (пациента не меняем), а disabled-поля
+  // не отправляются браузером — берём значение из скрытого поля.
+  let patientId = sel && !sel.disabled ? sel.value : '';
+  if (!patientId && id) {
+    const hidden = form.querySelector('input[name="patient_id"]');
+    if (hidden) patientId = hidden.value;
+  }
+  const diseaseId = formControl(form, 'disease_id').value;
+  const date = formControl(form, 'diagnosis_date').value;
+  const notes = formControl(form, 'notes').value.trim();
+  return {
+    patient_id: patientId ? Number(patientId) : null,
+    disease_id: diseaseId ? Number(diseaseId) : null,
+    diagnosis_date: date || null,
+    notes: notes || null,
+  };
+}
+
+async function refreshDiagTable() {
+  const suffix = qs('patient') ? '?patient_id=' + encodeURIComponent(qs('patient')) : '';
+  const [diags, patients, diseases] = await Promise.all([
+    api('/api/diagnoses' + suffix),
+    api('/api/patients'),
+    api('/api/diseases'),
+  ]);
+  window.__diagRefs = { patients, diseases };
+  renderDiagTable(diags);
+}
+
+function renderDiagTable(diags) {
+  const me = window.__me || { role: 'guest' };
+  const canWrite = me.role === 'admin' || me.role === 'doctor';
+  const table = document.getElementById('table-diagnoses');
+  table.innerHTML = '';
+
+  const cols = [
+    { label: 'ID' },
+    { label: 'Пациент' },
+    { label: 'Заболевание' },
+    { label: 'Код МКБ' },
+    { label: 'Врач' },
+    { label: 'Дата' },
+    { label: 'Примечания' },
+  ];
+  if (canWrite) cols.push({ label: 'Действия' });
+
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  cols.forEach((c) => {
+    const th = document.createElement('th');
+    th.textContent = c.label;
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  if (!diags.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = cols.length;
+    td.className = 'empty';
+    td.textContent = 'Записи не найдены';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+  diags.forEach((d) => {
+    const tr = document.createElement('tr');
+    [d.id, d.patient_name, d.disease_name, d.icd_code, d.doctor_name || '—',
+     fmtDate(d.diagnosis_date), d.notes || '—'].forEach((v) => {
+      const td = document.createElement('td');
+      td.textContent = v === null || v === undefined || v === '' ? '—' : String(v);
+      tr.appendChild(td);
+    });
+    if (canWrite) {
+      const td = document.createElement('td');
+      td.className = 'actions';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'btn btn-sm';
+      edit.textContent = 'Изменить';
+      edit.addEventListener('click', () => openDiagForm(d));
+      td.appendChild(edit);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+}
+
+async function openDiagForm(rec) {
+  const me = window.__me;
+  const card = document.getElementById('diag-form-card');
+  const form = document.getElementById('diag-form');
+  const title = document.getElementById('diag-form-title');
+  const box = document.getElementById('diag-form-fields');
+  box.innerHTML = '';
+  form.reset();
+  // убираем все ранее добавленные элементы формы (скрытые id/patient_id и поля),
+  // иначе при повторном открытии collectDiagForm берёт значение из прошлой записи
+  form.querySelectorAll('input, select, textarea').forEach((el) => el.remove());
+
+  const refs = window.__diagRefs || {
+    patients: await api('/api/patients').catch(() => []),
+    diseases: await api('/api/diseases').catch(() => []),
+  };
+
+  // скрытый id
+  const hidden = document.createElement('input');
+  hidden.type = 'hidden';
+  hidden.name = 'id';
+  hidden.id = 'diag-id';
+  if (rec) hidden.value = rec.id;
+  form.appendChild(hidden);
+
+  // select пациентов
+  const pLabel = document.createElement('label');
+  pLabel.className = 'field';
+  const pCap = document.createElement('span');
+  pCap.textContent = 'Пациент *';
+  pLabel.appendChild(pCap);
+  const pSel = document.createElement('select');
+  pSel.name = 'patient_id';
+  pSel.required = true;
+  pSel.appendChild(new Option('— выберите —', ''));
+  refs.patients.forEach((p) => {
+    pSel.appendChild(new Option(fio(p.last_name, p.first_name, p.middle_name), p.id));
+  });
+  pLabel.appendChild(pSel);
+  box.appendChild(pLabel);
+
+  // select заболеваний
+  const dLabel = document.createElement('label');
+  dLabel.className = 'field';
+  const dCap = document.createElement('span');
+  dCap.textContent = 'Заболевание *';
+  dLabel.appendChild(dCap);
+  const dSel = document.createElement('select');
+  dSel.name = 'disease_id';
+  dSel.required = true;
+  dSel.appendChild(new Option('— выберите —', ''));
+  refs.diseases.forEach((d) => {
+    dSel.appendChild(new Option(d.icd_code + ' — ' + d.name, d.id));
+  });
+  dLabel.appendChild(dSel);
+  box.appendChild(dLabel);
+
+  // дата
+  const dateLabel = document.createElement('label');
+  dateLabel.className = 'field';
+  const dateCap = document.createElement('span');
+  dateCap.textContent = 'Дата постановки';
+  dateLabel.appendChild(dateCap);
+  const dateInput = document.createElement('input');
+  dateInput.type = 'date';
+  dateInput.name = 'diagnosis_date';
+  dateLabel.appendChild(dateInput);
+  box.appendChild(dateLabel);
+
+  // примечания
+  const nLabel = document.createElement('label');
+  nLabel.className = 'field';
+  const nCap = document.createElement('span');
+  nCap.textContent = 'Примечания';
+  nLabel.appendChild(nCap);
+  const nInput = document.createElement('input');
+  nInput.type = 'text';
+  nInput.name = 'notes';
+  nInput.placeholder = ' например: обострение';
+  nLabel.appendChild(nInput);
+  box.appendChild(nLabel);
+
+  if (rec) {
+    pSel.value = rec.patient_id;
+    dSel.value = rec.disease_id;
+    dateInput.value = rec.diagnosis_date;
+    nInput.value = rec.notes || '';
+    pSel.disabled = true; // пациента у диагноза не меняем
+    // скрытое поле, чтобы значение ушло на сервер (disabled-поля не отправляются)
+    const hiddenPid = document.createElement('input');
+    hiddenPid.type = 'hidden';
+    hiddenPid.name = 'patient_id';
+    hiddenPid.value = rec.patient_id;
+    box.appendChild(hiddenPid);
+    title.textContent = 'Изменить диагноз #' + rec.id;
+  } else {
+    if (me.role === 'doctor' && refs.patients.length === 1) pSel.value = refs.patients[0].id;
+    if (qs('patient')) pSel.value = qs('patient');
+    title.textContent = 'Новый диагноз';
+  }
+
+  card.hidden = false;
+  // кнопка могла остаться disabled после предыдущей отправки — сбрасываем
+  const submitBtn = form.querySelector('button[type=submit]');
+  if (submitBtn) submitBtn.disabled = false;
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function fio(last, first, middle) {
+  const m = (middle || '').trim();
+  return m ? last + ' ' + first + ' ' + m : last + ' ' + first;
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const page = document.body.dataset.page;
-  const pages = { login: initLogin, index: initIndex, edit: initEdit, delete: initDelete };
+  const pages = {
+    login: initLogin,
+    index: initIndex,
+    edit: initEdit,
+    delete: initDelete,
+    diagnoses: initDiagnoses,
+  };
   if (pages[page]) pages[page]();
 });

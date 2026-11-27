@@ -517,6 +517,88 @@
 
 ---
 
+### 6.2 Диагнозы пациентов (`patient_diagnoses`)
+
+Таблица `patient_diagnoses(id, patient_id, disease_id, doctor_id, diagnosis_date, notes, active)`.
+Врач **читает и правит** диагнозы **своих** пациентов; пациент видит только свои;
+гость — нет доступа (нет GRANT SELECT). Разграничение — RLS-политики БД
+(`diag_doctor`, `diag_doctor_ins`, `diag_doctor_upd`, `diag_own`), поэтому в SQL
+нет дополнительных `WHERE` по врачу.
+
+#### 6.2.1 `GET /api/diagnoses` — список
+
+Query: `patient_id=<n>` (необязательно — фильтр по пациенту),
+`include_inactive=true` (необязательно — показывать soft-удалённые).
+
+**Ответ `200`:**
+
+```json
+[
+  {
+    "id": 18,
+    "patient_id": 3,
+    "disease_id": 2,
+    "doctor_id": 1,
+    "diagnosis_date": "2025-08-15",
+    "notes": "Сахарный диабет 2 типа, выявлен",
+    "active": true,
+    "patient_name": "Васильев Пётр Константинович",
+    "doctor_name": "Смирнов Алексей Иванович",
+    "disease_name": "Сахарный диабет 2-го типа",
+    "icd_code": "E11.9"
+  }
+]
+```
+
+`patient_name`, `doctor_name`, `disease_name`, `icd_code` — производные поля
+(JOIN'ы), в таблице БД не хранятся. Порядок — по дате (свежие сверху).
+
+**Коды:** `200`; `401`; `403` (guest — нет GRANT SELECT на таблицу).
+
+#### 6.2.2 `GET /api/diagnoses/{id}` — по id
+
+`200` объект (как выше); `404` — нет записи **или не видна по RLS**.
+
+#### 6.2.3 `POST /api/diagnoses` — создать
+
+```json
+{ "patient_id": 3, "disease_id": 5, "diagnosis_date": "2025-09-01", "notes": "обострение" }
+```
+
+- `patient_id`, `disease_id` — обязательны; `diagnosis_date` — `null`/нет → `CURRENT_DATE`;
+  `notes` — необязательно.
+- `doctor_id` не передаётся: берётся из `get_my_doctor_id()` (для врача), для admin — `null`
+  (или явное значение в запросе).
+- Валидация: пациент и заболевание должны существовать и быть видимы вызывающему
+  (для врача — «свой» пациент), иначе `404`.
+
+**Коды:** `201` + объект; `400` (не указан пациент/болезнь); `403`; `404`.
+
+#### 6.2.4 `PUT /api/diagnoses/{id}` — обновить
+
+```json
+{ "disease_id": 5, "diagnosis_date": "2025-09-01", "notes": "изменено" }
+```
+
+`patient_id` **не меняется** (диагноз принадлежит пациенту). `200` + объект;
+`404` — нет записи / не видна по RLS.
+
+#### 6.2.5 `DELETE /api/diagnoses/{id}` — удалить (soft)
+
+`CALL pr_soft_delete('patient_diagnoses', id)` → `active = 0`. `200 {"ok": true}`.
+Жёсткий `DELETE` в БД запрещён триггером `trg_no_hard_delete`.
+
+#### 6.2.6 `POST /api/diagnoses/{id}/restore` — восстановить
+
+`CALL pr_restore('patient_diagnoses', id)` → `active = 1` (только admin).
+
+### 6.3 Справочник заболеваний
+
+`GET /api/diseases` → `[ { "id": 1, "icd_code": "I10", "name": "Гипертоническая болезнь" } ]`
+(активные, по алфавиту). Используется для `<select>` на форме диагноза.
+
+---
+
 ## 7. Матрица прав по ролям
 
 | Операция | admin | doctor | patient | guest |
@@ -530,6 +612,12 @@
 | `DELETE /api/patients/{id}` | ✓ | ✓ (свои) | – | – |
 | `POST /api/patients/{id}/passport` | ✓ | ✓ (свои) | – | – |
 | `GET /api/specializations` | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/diagnoses[/{id}]` | ✓ (все) | ✓ (свои пациенты) | ✓ (свои) | 403 |
+| `POST /api/diagnoses` | ✓ | ✓ (свои пациенты) | – | – |
+| `PUT /api/diagnoses/{id}` | ✓ | ✓ (свои пациенты) | – | – |
+| `DELETE /api/diagnoses/{id}` | ✓ | ✓ (свои пациенты) | – | – |
+| `POST /api/diagnoses/{id}/restore` | ✓ | – | – | – |
+| `GET /api/diseases` | ✓ | ✓ | ✓ | ✓ |
 | login/logout/me | ✓ | ✓ | ✓ | ✓ |
 
 Легенда: «✓ (свои)» — RLS ограничивает выборку своими записями; «–» — `403`
